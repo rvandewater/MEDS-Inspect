@@ -10,6 +10,7 @@ from omegaconf import DictConfig
 
 from .cache.cache_results import cache_results, get_metadata
 from .code_search import load_code_metadata, search_codes
+from .overview_view import cached_card, render_card
 from .utils import is_valid_path, return_data_path
 import math
 
@@ -141,6 +142,7 @@ def run_app(cfg: DictConfig = None):
                     dcc.Tab(label="📊 Code Distribution", value="tab-5"),
                     dcc.Tab(label="🔍 Code Search", value="tab-6"),
                     dcc.Tab(label="📖 Coding Dictionary", value="tab-7"),
+                    dcc.Tab(label="🪪 Dataset Card", value="tab-8"),
                 ],
             ),
             dcc.Loading(
@@ -530,6 +532,16 @@ def run_app(cfg: DictConfig = None):
                 ],
                 style=card_style,
             )
+
+        elif tab == "tab-8":
+            # Aggregate-only card (overview.py), cached with the other results.
+            settings = cfg.get("overview") or {}
+            card = cached_card(
+                file_path,
+                min_subjects=settings.get("min_subjects", 20),
+                time_bucket=settings.get("time_bucket", "year"),
+            )
+            return html.Div(render_card(card), style=card_style)
 
     # Add this callback
     @app.callback(

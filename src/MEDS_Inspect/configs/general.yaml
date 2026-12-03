@@ -9,3 +9,7 @@ limits:
   subject_ids: 101
   coding_dict: 1000
   search_results: 1000
+# The "Dataset Card" tab and `meds-inspect overview`: subject counts below min_subjects are shown as unknown.
+overview:
+  min_subjects: 20
+  time_bucket: year

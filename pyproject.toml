@@ -27,10 +27,18 @@ dependencies = [
 [tool.setuptools_scm]
 [project.optional-dependencies]
 dev = ["pre-commit<4"]
-tests = ["pytest", "pytest-cov", "multiprocess", "selenium", "dash[testing]"]
+tests = ["pytest", "pytest-cov", "multiprocess", "selenium", "dash[testing]", "jsonschema"]
 [project.scripts]
 MEDS_Inspect = "MEDS_Inspect.__main__:main"
 MEDS_Inspect_cache = "MEDS_Inspect.cache.__main__:main"
+# Headless commands (no Dash): `meds-inspect overview DATASET_ROOT --output dataset_card.json`.
+meds-inspect = "MEDS_Inspect.overview:main"
+
+[tool.setuptools.package-data]
+MEDS_Inspect = ["schemas/*.json"]
+
+[tool.pytest.ini_options]
+markers = ["integration: starts the app or reads the bundled MIMIC-IV demo"]
 
 [project.urls]
 Homepage = "https://github.com/rvandewater/MEDS-Inspect"

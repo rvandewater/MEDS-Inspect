@@ -17,6 +17,8 @@ from .overview import (
 
 log = logging.getLogger(__name__)
 
+log = logging.getLogger(__name__)
+
 
 def cached_card(file_path, min_subjects=20, time_bucket="year"):
     """The dataset's card from the app's cache, computed when missing, outdated or made otherwise."""
@@ -36,9 +38,7 @@ def cached_card(file_path, min_subjects=20, time_bucket="year"):
             if fresh and same:
                 return card
         except (ValueError, KeyError, json.JSONDecodeError) as error:
-            logging.info(
-                f"Cached dataset card not usable ({error}); computing it again."
-            )
+            log.info("Cached dataset card not usable (%s); computing again.", error)
     card = compute_dataset_card(file_path, config)
     write_card(card, path)
     return card

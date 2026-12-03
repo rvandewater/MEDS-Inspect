@@ -176,6 +176,9 @@ class OverviewConfig:
     dataset_id: str | None = None
     # When the card was made (ISO 8601, UTC); None: now. It is the one field the content hash leaves out.
     generated_at: str | None = None
+    # The program that makes the card, when this module is used from another tool (default: MEDS-Inspect).
+    tool: str | None = None
+    tool_version: str | None = None
 
     def __post_init__(self):
         if self.level not in LEVELS:
@@ -1398,8 +1401,8 @@ def compute_dataset_card(
         "schema_version": SCHEMA_VERSION,
         "level": "credentialed",
         "provenance": {
-            "tool": TOOL,
-            "tool_version": tool_version(),
+            "tool": config.tool or TOOL,
+            "tool_version": config.tool_version or tool_version(),
             "generated_at": config.generated_at
             or datetime.now(UTC).replace(microsecond=0).isoformat(),
             "dataset_root_name": found.root.resolve().name,

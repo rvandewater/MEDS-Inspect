@@ -28,7 +28,9 @@ card = compute_dataset_card("/path/to/meds", OverviewConfig(min_subjects=20))
 | Which years does it cover?                            | `time_coverage` (by year or quarter)                              |
 | Is there enough history and follow-up?                | `subject_density` (`observed_span_days`, `subjects_with_span_at_least`) |
 | Which kinds of events exist?                          | `event_families`, `namespaces`                                    |
-| Which codes carry numeric or text values? What units? | `value_modalities`, `namespaces[].value_modality`, `top_codes`    |
+| Which codes carry numeric or text values? What units? | `value_modalities`, `namespaces[].value_modality`                 |
+| Which vocabularies are there?                         | `code_prefixes` (every prefix with its number of codes)           |
+| How was it made, and what did the ETL decide?         | `etl` (verbatim from `metadata/dataset.json`)                     |
 | What will limit task definition here?                 | `limitations`                                                     |
 
 The schema is [`dataset_card.schema.json`](../src/MEDS_Inspect/schemas/dataset_card.schema.json)
@@ -39,8 +41,16 @@ refuse another major version.
 
 | `level`        | For                                    | Contains                                                                                  |
 | -------------- | -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `credentialed` | people who may use the dataset         | counts with small-cell suppression, quantiles, the most common codes per namespace       |
-| `public`       | people who may only know it exists     | names (splits, namespaces, families), order-of-magnitude bands, the covered years, limitations; no count, no code, no quantile |
+| `credentialed` | people who may use the dataset         | counts with small-cell suppression, quantiles, per-prefix statistics                      |
+| `public`       | people who may only know it exists     | names (splits, prefixes, families), order-of-magnitude bands, the covered years, limitations; no count of people or events, no quantile |
+
+Both levels carry `code_prefixes` (each top-level prefix and how many distinct codes it has) and `etl`.
+`etl` holds `dataset_name`, `dataset_version`, `etl_name`, `etl_version` and `meds_version` (null when
+absent) and every object-valued key of `metadata/dataset.json` exactly as the ETL wrote it, for example
+OMOP_MEDS's `omop_meds` block. The card does not interpret these blocks. At the public level, keys that
+hold row counts (`rows`, `count`, `n`, `events`, `subjects`, `total`, alone or after an underscore) are
+left out at any depth. The card has no per-code rows: counts, value statistics and descriptions per code
+are what a [suMEDS](https://github.com/McDermottHealthAI/suMEDS) summary is for.
 
 `coarsen(card)` derives the public card from a credentialed one. Whether a public card of a restricted
 dataset may be shown at all is the data owner's decision, not this tool's.
@@ -59,22 +69,23 @@ dataset may be shown at all is the data owner's decision, not this tool's.
   `text_value`. Its provenance names the dataset folder, not its path.
 
 This gives no formal guarantee. The event count of a withheld pool can be bounded by subtracting the
-reported groups from the total. Two cards of one dataset made with different parameters can be compared
-with each other. Code names, namespace names and unit strings are released when enough subjects have
-them, so a dataset whose code names embed patient-level text must not be summarized this way.
+reported groups from the total. Code prefixes with their code counts and the ETL's own metadata are
+released without a threshold, because they describe the vocabulary and the conversion, not people. Two cards of one dataset made with different parameters can be compared
+with each other. A dataset whose code names embed patient-level text must not be summarized this way.
 `--min-subjects 1` turns suppression off and is only right for openly licensed data.
 
 ## Heuristics, and how to override them
 
-- **Namespaces** are the part of a code before `//` (or `/` when most codes have no `//`); `--delimiter`
-  sets it.
+- **Prefixes** (namespaces) are the part of a code before the first `//`; a code without `//` is its own
+  prefix. The `--max-namespaces` largest get statistics, the rest are pooled.
 - **Event families** (birth, death, admission, discharge, ICU stay, ED visit, transfer, labs, vitals,
-  diagnoses, procedures, medications, demographics) are matched by regular expressions on code names,
-  listed in the card under `event_families.rules`. They describe naming, not medicine: *not detected*
+  diagnoses, procedures, medications, demographics) are matched by a short list of words that a prefix
+  may start with (case ignored), listed in the card under `event_families.rules`. No dataset is
+  special-cased. They describe naming, not medicine: *not detected*
   means the rules found no such name. `--family-rules rules.json` adds rules that are tried first:
 
   ```json
-  {"extend_default": true, "families": [{"family": "death", "patterns": ["^Outcome/Passed_Away"]}]}
+  {"extend_default": true, "families": [{"family": "death", "prefixes": ["Outcome/Passed_Away"]}]}
   ```
 
 - **Limitations** are derived from the card's own numbers, each with its evidence, and marked

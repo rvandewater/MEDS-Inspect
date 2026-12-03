@@ -104,7 +104,17 @@ def test_public_level_has_names_and_bands_but_no_counts(root, card):
         "LAB",
         "HOSPITAL_ADMISSION",
     }
-    assert all(item["top_codes"] == [] for item in public["namespaces"]["items"])
+    assert all(item["subjects"] is None for item in public["namespaces"]["items"])
+    # Vocabulary and ETL provenance are the same at both levels, minus the ETL's row counts.
+    assert public["code_prefixes"] == card["code_prefixes"]
+    assert card["etl"]["omop_meds"]["midnight_decisions"] == [
+        {"table": "visit", "rows": 7, "kept": True}
+    ]
+    assert public["etl"]["omop_meds"] == {
+        "midnight_is_unknown_time": True,
+        "midnight_decisions": [{"table": "visit", "kept": True}],
+        "splits": {"train": 0.7},
+    }
     assert (
         family(public, "labs")["status"] == "detected"
         and family(public, "death")["status"] == "suppressed"
@@ -112,7 +122,14 @@ def test_public_level_has_names_and_bands_but_no_counts(root, card):
     text = json.dumps(public)
     assert "LAB//50912" not in text and "Creatinine" not in text
     # No number above 1 survives outside the parameters, the rules and the layout: no count, no quantile.
-    kept = ("provenance", "privacy", "dataset", "event_families")
+    kept = (
+        "provenance",
+        "privacy",
+        "dataset",
+        "event_families",
+        "code_prefixes",
+        "etl",
+    )
     numbers = [
         (path, value)
         for path, value in walk(
@@ -134,7 +151,7 @@ def test_provenance_names_the_folder_not_its_path(root, card):
     assert card["provenance"]["dataset_root_name"] == "synthetic-site"
     assert str(root.parent) not in text and str(Path.home()) not in text
     assert (
-        card["dataset"]["meds_version"] == "0.4.1"
+        card["etl"]["meds_version"] == "0.4.1"
         and card["dataset"]["name"] == "Synthetic"
     )
     assert "anything_else" not in text and "created_at" not in text
@@ -282,8 +299,12 @@ def test_families_values_units_and_limitations(card):
         {"unit": "mg/dL", "codes": 1},
     ]
     assert card["code_metadata"]["metadata_codes_not_observed"] == 1
-    top = namespace(card, "LAB")["top_codes"][0]
-    assert top["code"] == "LAB//50912//mg/dL" and top["description"] == "Creatinine"
+    prefixes = {item["prefix"]: item["codes"] for item in card["code_prefixes"]}
+    assert (
+        prefixes["LAB"] == 2
+        and prefixes["RARE_NS"] == 5
+        and prefixes["MEDS_DEATH"] == 1
+    )
     ids = {item["id"] for item in card["limitations"]}
     assert {"diagnoses_at_discharge_time", "few_code_descriptions"} <= ids
     assert "no_death_events" not in ids
@@ -295,7 +316,7 @@ def test_a_bare_dataset_without_metadata_or_optional_columns(tmp_path):
     root = synthetic_meds.write(tmp_path / "bare", frame, metadata=False, flat=True)
     card = compute_dataset_card(root)
     overview.validate_card(card)
-    assert card["dataset"]["meds_version"] is None and card["dataset"]["name"] == "bare"
+    assert card["etl"]["meds_version"] is None and card["dataset"]["name"] == "bare"
     assert card["splits"] == {
         "source": "none",
         "items": [],
@@ -334,22 +355,21 @@ def test_patient_id_and_shards_with_different_columns(tmp_path):
     assert "layout_note" in {item["id"] for item in card["limitations"]}
 
 
-def test_single_slash_codes_and_custom_family_rules(tmp_path):
+def test_custom_family_rules(tmp_path):
     frame = pl.DataFrame(
         {
             "subject_id": list(range(1, 41)) * 2,
             "time": [datetime(2020, 1, 1, 12)] * 80,
-            "code": ["SNOMED/22298006"] * 40 + ["Outcome/Passed_Away"] * 40,
+            "code": ["SNOMED//22298006"] * 40 + ["Outcome/Passed_Away"] * 40,
         }
     )
     root = synthetic_meds.write(tmp_path / "omop", frame, metadata=False, flat=True)
     default = compute_dataset_card(root)
-    assert default["namespaces"]["delimiter"] == "/"
     assert family(default, "death")["status"] == "not_detected"
     assert "no_death_events" in {item["id"] for item in default["limitations"]}
     rules_file = tmp_path / "rules.json"
     rules_file.write_text(
-        json.dumps({"families": [{"family": "death", "patterns": ["^Outcome/Passed"]}]})
+        json.dumps({"families": [{"family": "death", "prefixes": ["Outcome/Passed"]}]})
     )
     custom = compute_dataset_card(
         root, OverviewConfig(family_rules=overview.load_family_rules(rules_file))
@@ -426,9 +446,7 @@ def test_the_module_needs_no_dash():
 def test_public_mimic_demo():
     card = compute_dataset_card(DEMO, OverviewConfig(min_subjects=1))
     overview.validate_card(card)
-    assert (
-        card["size"]["subjects"] == 100 and card["dataset"]["meds_version"] == "0.3.3"
-    )
+    assert card["size"]["subjects"] == 100 and card["etl"]["meds_version"] == "0.3.3"
     assert {s["split"]: s["subjects"] for s in card["splits"]["items"]} == {
         "train": 80,
         "tuning": 10,

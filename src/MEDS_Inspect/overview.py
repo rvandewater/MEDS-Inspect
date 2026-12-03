@@ -32,6 +32,7 @@ import hashlib
 import inspect
 import json
 import math
+import re
 import sys
 import warnings
 from dataclasses import dataclass, field
@@ -49,70 +50,62 @@ CARD_FILENAME = "dataset_card.json"
 SCHEMA_FILENAME = "dataset_card.schema.json"
 TOOL = "MEDS-Inspect"
 
-RARE = "__RARE__"
 OTHER = "__OTHER__"
 UNCLASSIFIED = "unclassified"
 BIRTH = "birth"
+PREFIX_DELIMITER = "//"
+# In the ETL blocks of dataset.json, keys like these hold row counts: the public level leaves them out.
+ROW_COUNT_KEY = re.compile(
+    r"(?i)(^|_)(rows?|n|count|counts|total|events|subjects|patients)$"
+)
 
-# Ordered: a code belongs to the first family one of whose patterns it matches (case-insensitive, searched
-# from the start of the code). These are naming conventions of MEDS ETLs, nothing more.
+# Ordered: a code belongs to the first family one of whose words starts its prefix (the text before the
+# first "//"), ignoring case. These are naming conventions of MEDS ETLs, nothing more, and no dataset is
+# special-cased: a dataset that names things differently supplies its own rules.
 DEFAULT_FAMILY_RULES: list[dict[str, Any]] = [
-    {"family": "birth", "patterns": [r"^MEDS_BIRTH", r"^BIRTH"]},
-    {"family": "death", "patterns": [r"^MEDS_DEATH", r"^DEATH"]},
-    {"family": "icu_stay", "patterns": [r"^ICU_(ADMISSION|DISCHARGE|STAY)", r"^ICU/"]},
-    {
-        "family": "ed_visit",
-        "patterns": [
-            r"^ED_(REGISTRATION|OUT|ADMISSION|DISCHARGE|VISIT)",
-            r"^EMERGENCY",
-        ],
-    },
+    {"family": "birth", "prefixes": ["MEDS_BIRTH", "BIRTH"]},
+    {"family": "death", "prefixes": ["MEDS_DEATH", "DEATH"]},
+    {"family": "icu_stay", "prefixes": ["ICU"]},
+    {"family": "ed_visit", "prefixes": ["ED_", "EMERGENCY"]},
     {
         "family": "admission",
-        "patterns": [
-            r"^(HOSPITAL_)?ADMISSION",
-            r"^VISIT(_START)?/",
-            r"^ENCOUNTER_START",
-        ],
+        "prefixes": ["HOSPITAL_ADMISSION", "ADMISSION", "VISIT_START", "VISIT/"],
     },
     {
         "family": "discharge",
-        "patterns": [r"^(HOSPITAL_)?DISCHARGE", r"^VISIT_END", r"^ENCOUNTER_END"],
+        "prefixes": ["HOSPITAL_DISCHARGE", "DISCHARGE", "VISIT_END"],
     },
-    {"family": "transfer", "patterns": [r"^TRANSFER"]},
-    {"family": "labs", "patterns": [r"^LAB", r"^LOINC"]},
-    {
-        "family": "vitals",
-        "patterns": [
-            r"^VITAL",
-            r"^CHART",
-            r"^SUBJECT_WEIGHT",
-            r"^(BLOOD PRESSURE|HEART RATE|WEIGHT|HEIGHT|BMI|TEMPERATURE|SPO2|RESPIRATORY RATE)\b",
-        ],
-    },
+    {"family": "transfer", "prefixes": ["TRANSFER"]},
+    {"family": "labs", "prefixes": ["LAB", "LOINC"]},
+    {"family": "vitals", "prefixes": ["VITAL", "CHART"]},
     {
         "family": "procedures",
-        "patterns": [r"^PROCEDURE", r"^CPT", r"^HCPCS", r"^ICD(9|10)?(PCS|PROC)"],
+        "prefixes": ["PROCEDURE", "CPT", "HCPCS", "ICD9PCS", "ICD10PCS"],
     },
-    {
-        "family": "diagnoses",
-        "patterns": [r"^DIAGNOSIS", r"^ICD", r"^SNOMED", r"^CONDITION"],
-    },
+    {"family": "diagnoses", "prefixes": ["DIAGNOSIS", "ICD", "SNOMED", "CONDITION"]},
     {
         "family": "medications",
-        "patterns": [
-            r"^MEDICATION",
-            r"^DRUG",
-            r"^RXNORM",
-            r"^NDC",
-            r"^ATC",
-            r"^INFUSION",
-            r"^PRESCRIPTION",
+        "prefixes": [
+            "MEDICATION",
+            "DRUG",
+            "RXNORM",
+            "NDC",
+            "ATC",
+            "INFUSION",
+            "PRESCRIPTION",
         ],
     },
     {
         "family": "demographics",
-        "patterns": [r"^(GENDER|SEX|RACE|ETHNICITY|LANGUAGE|MARITAL|INSURANCE)"],
+        "prefixes": [
+            "GENDER",
+            "SEX",
+            "RACE",
+            "ETHNICITY",
+            "LANGUAGE",
+            "MARITAL",
+            "INSURANCE",
+        ],
     },
 ]
 
@@ -142,8 +135,10 @@ PRIVACY_NOTES = [
         "card per dataset and threshold."
     ),
     (
-        "Code names, namespace names and unit strings are released when at least min_subjects subjects have "
-        "them. A dataset whose code names embed patient-level text is not safe to summarize this way."
+        "Code prefixes (the text before the first '//') and how many distinct codes each has are listed at "
+        "every level without a threshold, and metadata/dataset.json is copied as the ETL wrote it: both are "
+        "vocabulary and ETL provenance, not counts of people. A dataset whose code names embed patient-level "
+        "text is not safe to summarize this way."
     ),
 ]
 
@@ -157,16 +152,10 @@ class OverviewConfig:
     min_subjects: int = 20
     # "year" or "quarter": the finest time resolution in the card.
     time_bucket: str = "year"
-    # Most common released codes listed per namespace (0: none).
-    top_codes: int = 5
-    # Namespaces listed; the rest (by events) are pooled as "__OTHER__".
+    # Code prefixes that get statistics; the rest (by events) are pooled as "__OTHER__".
     max_namespaces: int = 100
-    # What separates a code's namespace from the rest ("//" or "/"); None: detected from the codes.
-    delimiter: str | None = None
-    # Ordered [{"family": ..., "patterns": [...]}]; None: DEFAULT_FAMILY_RULES.
+    # Ordered [{"family": ..., "prefixes": [...]}]; None: DEFAULT_FAMILY_RULES.
     family_rules: list[dict[str, Any]] | None = None
-    # Longest code description copied from metadata/codes.parquet.
-    description_chars: int = 80
     # Calendar years outside this range are called implausible (date-shifted or synthetic timestamps).
     plausible_years: tuple[int, int] = (1900, 2100)
     # "credentialed": the detailed card, for people who may use the dataset. "public": the coarse card
@@ -187,10 +176,6 @@ class OverviewConfig:
             raise ValueError("min_subjects must be at least 1.")
         if self.time_bucket not in ("year", "quarter"):
             raise ValueError("time_bucket must be 'year' or 'quarter'.")
-        if self.delimiter is not None and not self.delimiter:
-            raise ValueError(
-                "delimiter must be a non-empty string, or None to detect it."
-            )
 
 
 @dataclass
@@ -367,28 +352,12 @@ def _bucket_year(value: int, config: OverviewConfig) -> int:
 # Codes, namespaces and families
 
 
-def detect_delimiter(codes: pl.Series) -> str | None:
-    """``"//"`` or ``"/"`` when most distinct codes contain it, else ``None`` (codes have no namespace).
-
-    >>> detect_delimiter(pl.Series(["LAB//1//mg", "MEDS_DEATH", "DIAGNOSIS//ICD//9//4280"]))
-    '//'
-    >>> detect_delimiter(pl.Series(["SNOMED/1", "LOINC/2", "RxNorm/3"]))
-    '/'
-    >>> detect_delimiter(pl.Series(["4280", "25000"])) is None
-    True
-    """
-    if not len(codes):
-        return None
-    for delimiter in ("//", "/"):
-        if codes.str.contains(delimiter, literal=True).mean() >= 0.5:
-            return delimiter
-    return None
-
-
 def _family_expr(rules: list[dict[str, Any]]) -> pl.Expr:
     expr = pl.lit(UNCLASSIFIED)
     for rule in reversed(rules):
-        pattern = "(?i)" + "|".join(f"(?:{p})" for p in rule["patterns"])
+        pattern = (
+            "(?i)^(?:" + "|".join(re.escape(word) for word in rule["prefixes"]) + ")"
+        )
         expr = (
             pl.when(pl.col("code").str.contains(pattern))
             .then(pl.lit(rule["family"]))
@@ -400,7 +369,7 @@ def _family_expr(rules: list[dict[str, Any]]) -> pl.Expr:
 def _check_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     checked = []
     for rule in rules:
-        family, patterns = rule.get("family"), rule.get("patterns")
+        family, patterns = rule.get("family"), rule.get("prefixes")
         if not isinstance(family, str) or not family or family == UNCLASSIFIED:
             raise ValueError(
                 f"A family rule needs a 'family' name other than {UNCLASSIFIED!r}."
@@ -410,15 +379,13 @@ def _check_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             or not patterns
             or not all(isinstance(p, str) for p in patterns)
         ):
-            raise ValueError(
-                f"Family rule {family!r} needs a list of regex 'patterns'."
-            )
-        checked.append({"family": family, "patterns": list(patterns)})
+            raise ValueError(f"Family rule {family!r} needs a list of 'prefixes'.")
+        checked.append({"family": family, "prefixes": list(patterns)})
     return checked
 
 
 def load_family_rules(path: str | Path) -> list[dict[str, Any]]:
-    """Family rules from a JSON file: ``{"extend_default": bool, "families": [{"family", "patterns"}]}``.
+    """Family rules from a JSON file: ``{"extend_default": bool, "families": [{"family", "prefixes"}]}``.
 
     With ``extend_default`` (the default) the file's rules are tried first and the built-in ones after.
     """
@@ -432,35 +399,43 @@ def load_family_rules(path: str | Path) -> list[dict[str, Any]]:
 
 def _code_table(
     per_code: pl.DataFrame, config: OverviewConfig, rules: list[dict[str, Any]]
-):
-    """Per distinct code: its namespace, family and whether it may be released."""
+) -> pl.DataFrame:
+    """Per distinct code: its prefix (the text before the first "//"), family and whether it is released."""
     k = config.min_subjects
-    delimiter = config.delimiter or detect_delimiter(per_code["code"])
-    if delimiter:
-        namespace = pl.col("code").str.split(delimiter).list.first()
-    else:
-        namespace = pl.col("code")
     table = per_code.with_columns(
-        namespace.alias("raw_namespace"),
+        pl.col("code").str.split(PREFIX_DELIMITER).list.first().alias("raw_namespace"),
         _family_expr(rules).alias("family"),
         (pl.col("subjects") >= k).alias("released"),
         (pl.col("numeric_subjects") >= k).alias("numeric_released"),
         (pl.col("text_subjects") >= k).alias("text_released"),
     )
-    # Only the largest namespaces are listed by name; the others are pooled before any subject is counted.
+    # Only the largest prefixes get statistics; the others are pooled before any subject is counted.
     ranked = (
         table.group_by("raw_namespace")
         .agg(pl.col("events").sum())
         .sort(["events", "raw_namespace"], descending=[True, False])
         .head(config.max_namespaces)["raw_namespace"]
     )
-    table = table.with_columns(
+    return table.with_columns(
         pl.when(pl.col("raw_namespace").is_in(ranked.to_list()))
         .then(pl.col("raw_namespace"))
         .otherwise(pl.lit(OTHER))
         .alias("namespace")
     )
-    return table, delimiter
+
+
+def _code_prefixes(table: pl.DataFrame) -> list[dict]:
+    """Every code prefix with its number of distinct codes. Vocabulary, not counts of people: every level
+    of the card has it."""
+    grouped = (
+        table.group_by("raw_namespace")
+        .agg(pl.len().alias("codes"))
+        .sort(["codes", "raw_namespace"], descending=[True, False])
+    )
+    return [
+        {"prefix": p, "codes": int(c)}
+        for p, c in zip(grouped["raw_namespace"], grouped["codes"])
+    ]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -624,8 +599,6 @@ def _namespaces(
     table: pl.DataFrame,
     subjects_by: dict[str, int],
     pools: dict,
-    delimiter,
-    descriptions,
     config,
 ):
     k = config.min_subjects
@@ -683,9 +656,6 @@ def _namespaces(
                 row["numeric_events"], row["text_events"], events
             ),
             "families": row["families"],
-            "top_codes": _top_codes(
-                table.filter(pl.col("namespace") == name), descriptions, config
-            ),
         }
         items.append(item)
     rare = table.filter(pl.col("namespace").is_in(rare_names))
@@ -709,10 +679,7 @@ def _namespaces(
             "events": int(other["events"].sum()) if subjects is not None else None,
         }
     return {
-        "delimiter": delimiter,
-        "detection": "prefix of the code before the delimiter"
-        if delimiter
-        else "none: codes have no prefix",
+        "delimiter": PREFIX_DELIMITER,
         "items": items,
         "pooled_rare": pooled_rare,
         "pooled_other": pooled_other,
@@ -731,38 +698,6 @@ def _modality(numeric_events: int, text_events: int, events: int) -> str:
     if numeric < 0.05 and text < 0.05:
         return "none"
     return "mixed"
-
-
-def _top_codes(
-    codes: pl.DataFrame, descriptions: dict[str, str], config: OverviewConfig
-) -> list[dict]:
-    if config.top_codes <= 0:
-        return []
-    top = (
-        codes.filter(pl.col("released"))
-        .sort(["subjects", "events", "code"], descending=[True, True, False])
-        .head(config.top_codes)
-    )
-    out = []
-    for row in top.iter_rows(named=True):
-        item = {
-            "code": row["code"],
-            "subjects": int(row["subjects"]),
-            "events": int(row["events"]),
-            "numeric_events": int(row["numeric_events"])
-            if row["numeric_released"]
-            else None,
-            "text_events": int(row["text_events"]) if row["text_released"] else None,
-            "static": row["static_events"] == row["events"],
-        }
-        if row["numeric_subjects"] == 0:
-            item["numeric_events"] = 0
-        if row["text_subjects"] == 0:
-            item["text_events"] = 0
-        if row["code"] in descriptions:
-            item["description"] = descriptions[row["code"]]
-        out.append(item)
-    return out
 
 
 def _families(
@@ -833,8 +768,8 @@ def _families(
     }
 
 
-def _code_metadata(found: _Found, table: pl.DataFrame, config: OverviewConfig):
-    """Descriptions, parents and units from metadata/codes.parquet, for released codes only."""
+def _code_metadata(found: _Found, table: pl.DataFrame):
+    """How much of metadata/codes.parquet describes the observed codes, and the units of released codes."""
     path = found.root / "metadata" / "codes.parquet"
     empty = {
         "source": None,
@@ -846,10 +781,10 @@ def _code_metadata(found: _Found, table: pl.DataFrame, config: OverviewConfig):
     }
     units = {"source_column": None, "codes_with_unit": None, "top_units": []}
     if not path.is_file():
-        return empty, units, {}
+        return empty, units
     schema = pl.read_parquet_schema(path)
     if "code" not in schema:
-        return empty, units, {}
+        return empty, units
     columns = [pl.col("code").cast(pl.String)]
     if "description" in schema:
         columns.append(pl.col("description").cast(pl.String, strict=False))
@@ -866,17 +801,12 @@ def _code_metadata(found: _Found, table: pl.DataFrame, config: OverviewConfig):
     )
     in_metadata = table.join(metadata.select("code"), on="code", how="semi").height
     described = parents = None
-    descriptions: dict[str, str] = {}
     if "description" in metadata.columns:
         has = observed.filter(
             pl.col("description").is_not_null()
             & (pl.col("description").str.len_bytes() > 0)
         )
         described = has.height
-        kept = has.filter(pl.col("released")).select(
-            "code", pl.col("description").str.slice(0, config.description_chars)
-        )
-        descriptions = dict(zip(kept["code"].to_list(), kept["description"].to_list()))
     if "parent_codes" in metadata.columns:
         parent = pl.col("parent_codes")
         filled = (
@@ -920,24 +850,44 @@ def _code_metadata(found: _Found, table: pl.DataFrame, config: OverviewConfig):
             table.select("code"), on="code", how="anti"
         ).height,
     }
-    return info, units, descriptions
+    return info, units
 
 
-def _dataset_json(root: Path) -> dict:
-    path = root / "metadata" / "dataset.json"
-    if not path.is_file():
-        return {}
+def _etl(root: Path) -> dict:
+    """ETL provenance, verbatim from metadata/dataset.json: the standard keys, and every object-valued key
+    (an ETL's own block, such as OMOP_MEDS's ``omop_meds``). Nothing in it is interpreted here."""
+    out: dict[str, Any] = {key: None for key in DATASET_JSON_KEYS}
     try:
-        content = json.loads(path.read_text(encoding="utf-8"))
+        content = json.loads(
+            (root / "metadata" / "dataset.json").read_text(encoding="utf-8")
+        )
     except (OSError, ValueError):
-        return {}
+        return out
     if not isinstance(content, dict):
-        return {}
-    return {
-        key: str(content[key])
-        for key in DATASET_JSON_KEYS
-        if content.get(key) is not None
-    }
+        return out
+    for key, value in content.items():
+        if key in DATASET_JSON_KEYS and value is not None:
+            out[key] = str(value)
+        elif isinstance(value, dict):
+            out[key] = value
+    return out
+
+
+def without_row_counts(node: Any) -> Any:
+    """``node`` without the keys that hold row counts (``ROW_COUNT_KEY``), at any depth.
+
+    >>> without_row_counts({"midnight_decisions": [{"table": "visit", "rows": 12, "kept": True}], "n": 3})
+    {'midnight_decisions': [{'table': 'visit', 'kept': True}]}
+    """
+    if isinstance(node, dict):
+        return {
+            k: without_row_counts(v)
+            for k, v in node.items()
+            if not ROW_COUNT_KEY.search(str(k))
+        }
+    if isinstance(node, list):
+        return [without_row_counts(item) for item in node]
+    return node
 
 
 def _fingerprint(found: _Found) -> str:
@@ -1032,12 +982,6 @@ def _limitations(card: dict, k: int) -> list[dict]:
                 "little about this dataset. Supply family rules for its code names.",
                 unclassified_event_fraction=share,
             )
-    if card["namespaces"]["delimiter"] is None:
-        add(
-            "no_code_namespaces",
-            "info",
-            "Codes have no namespace prefix, so namespaces are single codes and families are mostly undetected.",
-        )
     median_span = density["observed_span_days"]["p50"]
     if median_span is None:
         add(
@@ -1185,6 +1129,7 @@ def coarsen(card: dict) -> dict:
     """
     out = copy.deepcopy(card)
     out["level"] = "public"
+    out["etl"] = without_row_counts(out["etl"])
     for key in out["size"]:
         if key != "bands":
             out["size"][key] = None
@@ -1207,7 +1152,6 @@ def coarsen(card: dict) -> dict:
         for key, value in item.items():
             if isinstance(value, int) and not isinstance(value, bool):
                 item[key] = None
-        item["top_codes"] = []
     for key in ("pooled_rare", "pooled_other"):
         out["namespaces"][key] = None
     families = out["event_families"]
@@ -1288,7 +1232,7 @@ def compute_dataset_card(
     )
     events_without_code = int(per_code.filter(pl.col("code").is_null())["events"].sum())
     per_code = per_code.filter(pl.col("code").is_not_null()).sort("code")
-    table, delimiter = _code_table(per_code, config, rules)
+    table = _code_table(per_code, config, rules)
 
     # Pass 2: distinct subjects per namespace, family and time bucket, and one row per subject.
     lookup = table.select("code", "namespace", "family").lazy()
@@ -1363,10 +1307,8 @@ def compute_dataset_card(
             "bucket_subjects": pooled["bucket"].item(),
         }
 
-    code_metadata, units, descriptions = _code_metadata(found, table, config)
-    namespaces = _namespaces(
-        table, namespace_subjects, pools, delimiter, descriptions, config
-    )
+    code_metadata, units = _code_metadata(found, table)
+    namespaces = _namespaces(table, namespace_subjects, pools, config)
     shown_namespaces = {item["namespace"] for item in namespaces["items"]}
     families = _families(table, family_subjects, shown_namespaces, rules, k)
     families["rules_source"] = "default" if config.family_rules is None else "custom"
@@ -1394,7 +1336,7 @@ def compute_dataset_card(
 
     row = totals.row(0, named=True)
     known = released_subjects is not None
-    dataset_json = _dataset_json(found.root)
+    etl = _etl(found.root)
     released_codes = table.filter(pl.col("released"))
     card: dict[str, Any] = {
         "kind": CARD_KIND,
@@ -1410,22 +1352,15 @@ def compute_dataset_card(
             "parameters": {
                 "min_subjects": k,
                 "time_bucket": config.time_bucket,
-                "top_codes": config.top_codes,
                 "max_namespaces": config.max_namespaces,
-                "delimiter": config.delimiter,
                 "family_rules": "default" if config.family_rules is None else "custom",
-                "description_chars": config.description_chars,
                 "plausible_years": list(config.plausible_years),
                 "level": config.level,
             },
         },
         "dataset": {
             "id": config.dataset_id or found.root.resolve().name,
-            "name": dataset_json.get("dataset_name") or found.root.resolve().name,
-            "meds_version": dataset_json.get("meds_version"),
-            "dataset_version": dataset_json.get("dataset_version"),
-            "etl_name": dataset_json.get("etl_name"),
-            "etl_version": dataset_json.get("etl_version"),
+            "name": etl["dataset_name"] or found.root.resolve().name,
             "layout": {
                 "shards": len(found.shards),
                 "shards_by_folder": {
@@ -1434,7 +1369,9 @@ def compute_dataset_card(
                 "data_bytes": found.data_bytes,
                 "columns": sorted(found.schema),
                 "subject_id_column": found.subject_column,
-                "has_dataset_json": bool(dataset_json),
+                "has_dataset_json": (
+                    found.root / "metadata" / "dataset.json"
+                ).is_file(),
                 "has_codes_metadata": (
                     found.root / "metadata" / "codes.parquet"
                 ).is_file(),
@@ -1444,6 +1381,8 @@ def compute_dataset_card(
                 "notes": found.notes,
             },
         },
+        "etl": etl,
+        "code_prefixes": _code_prefixes(table),
         "privacy": {
             "method": "k-suppression",
             "differential_privacy": False,
@@ -1588,7 +1527,7 @@ def render_markdown(card: dict) -> str:
         f"# Dataset card: {dataset['name']}",
         "",
         (
-            f"Level: {card['level']}. MEDS {dataset['meds_version'] or 'version unknown'}; "
+            f"Level: {card['level']}. MEDS {card['etl']['meds_version'] or 'version unknown'}; "
             f"{_n(dataset['layout']['shards'])} shards; "
             f"made by {card['provenance']['tool']} {card['provenance']['tool_version']}."
         ),
@@ -1702,17 +1641,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="small-cell threshold (default 20; 1: none)",
     )
     p.add_argument("--time-bucket", choices=["year", "quarter"], default="year")
-    p.add_argument(
-        "--top-codes",
-        type=int,
-        default=5,
-        help="released codes listed per namespace (default 5)",
-    )
     p.add_argument("--max-namespaces", type=int, default=100)
-    p.add_argument(
-        "--delimiter",
-        help="namespace delimiter in codes (default: detected, '//' or '/')",
-    )
     p.add_argument(
         "--family-rules",
         help="JSON file of family rules, tried before the built-in ones",
@@ -1756,9 +1685,7 @@ def main(argv: list[str] | None = None) -> int:
         config = OverviewConfig(
             min_subjects=args.min_subjects,
             time_bucket=args.time_bucket,
-            top_codes=args.top_codes,
             max_namespaces=args.max_namespaces,
-            delimiter=args.delimiter,
             family_rules=load_family_rules(args.family_rules)
             if args.family_rules
             else None,

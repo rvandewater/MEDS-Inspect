@@ -20,7 +20,9 @@
     "code_metadata",
     "limitations",
     "content_hash",
-    "level"
+    "level",
+    "etl",
+    "code_prefixes"
   ],
   "additionalProperties": true,
   "properties": {
@@ -67,17 +69,8 @@
                 "quarter"
               ]
             },
-            "top_codes": {
-              "type": "integer"
-            },
             "max_namespaces": {
               "type": "integer"
-            },
-            "delimiter": {
-              "type": [
-                "string",
-                "null"
-              ]
             },
             "family_rules": {
               "enum": [
@@ -119,30 +112,6 @@
       "properties": {
         "name": {
           "type": "string"
-        },
-        "meds_version": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "dataset_version": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "etl_name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "etl_version": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "layout": {
           "type": "object",
@@ -202,12 +171,8 @@
         }
       },
       "required": [
-        "dataset_version",
-        "etl_name",
-        "etl_version",
         "id",
         "layout",
-        "meds_version",
         "name"
       ],
       "additionalProperties": true
@@ -741,13 +706,7 @@
       "type": "object",
       "properties": {
         "delimiter": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "detection": {
-          "type": "string"
+          "const": "//"
         },
         "items": {
           "type": "array",
@@ -840,52 +799,6 @@
                 "items": {
                   "type": "string"
                 }
-              },
-              "top_codes": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "subjects": {
-                      "type": "integer"
-                    },
-                    "events": {
-                      "type": "integer"
-                    },
-                    "numeric_events": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ],
-                      "minimum": 0
-                    },
-                    "text_events": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ],
-                      "minimum": 0
-                    },
-                    "static": {
-                      "type": "boolean"
-                    },
-                    "description": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "events",
-                    "numeric_events",
-                    "static",
-                    "subjects",
-                    "text_events"
-                  ],
-                  "additionalProperties": true
-                }
               }
             },
             "required": [
@@ -901,7 +814,6 @@
               "static_events",
               "subjects",
               "text_events",
-              "top_codes",
               "value_modality"
             ],
             "additionalProperties": true
@@ -972,7 +884,6 @@
       },
       "required": [
         "delimiter",
-        "detection",
         "items",
         "pooled_other",
         "pooled_rare"
@@ -1002,7 +913,7 @@
               "family": {
                 "type": "string"
               },
-              "patterns": {
+              "prefixes": {
                 "type": "array",
                 "items": {
                   "type": "string"
@@ -1011,7 +922,7 @@
             },
             "required": [
               "family",
-              "patterns"
+              "prefixes"
             ],
             "additionalProperties": true
           }
@@ -1287,6 +1198,73 @@
         "public"
       ],
       "description": "credentialed: detailed counts with small-cell suppression. public: names, order-of-magnitude bands and time span only; every count is null."
+    },
+    "etl": {
+      "type": "object",
+      "description": "ETL provenance, verbatim from metadata/dataset.json and not interpreted: the five standard keys (null when absent) and every object-valued key of that file (an ETL's own block, e.g. omop_meds). At the public level, keys that hold row counts are left out at any depth.",
+      "properties": {
+        "dataset_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dataset_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "etl_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "etl_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "meds_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "dataset_name",
+        "dataset_version",
+        "etl_name",
+        "etl_version",
+        "meds_version"
+      ],
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "code_prefixes": {
+      "type": "array",
+      "description": "Every top-level code prefix (the text before the first '//'; the whole code when it has none) with its number of distinct codes, at every level, most codes first.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string"
+          },
+          "codes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "prefix",
+          "codes"
+        ],
+        "additionalProperties": false
+      }
     }
   }
 }

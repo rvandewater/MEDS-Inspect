@@ -151,6 +151,13 @@ def write(
                     "meds_version": meds_version,
                     "created_at": "2026-01-01T00:00:00",
                     "anything_else": "not copied",
+                    "omop_meds": {
+                        "midnight_is_unknown_time": True,
+                        "midnight_decisions": [
+                            {"table": "visit", "rows": 7, "kept": True}
+                        ],
+                        "splits": {"train": 0.7},
+                    },
                 }
             )
         )

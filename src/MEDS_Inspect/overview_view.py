@@ -86,7 +86,7 @@ def render_card(card):
         {"what": "Events", "value": size["events"]},
         {"what": "Distinct codes", "value": size["codes"]},
         {"what": f"Codes in fewer than {k} subjects", "value": size["codes_rare"]},
-        {"what": "MEDS version", "value": dataset["meds_version"]},
+        {"what": "MEDS version", "value": card["etl"]["meds_version"]},
         {"what": "Shards", "value": dataset["layout"]["shards"]},
         {
             "what": f"Covered (by {time['bucket']}, births left out)",

@@ -55,6 +55,20 @@ ssh -N -f -L localhost:8090:localhost:8090 remote_user@remote_host
 Then access the app at `localhost:8090` in your browser. For any problems, please refer to your
 system administrator.
 
+## Dataset card (headless)
+
+Before defining a prediction task, get an aggregate-only overview of a dataset: sizes, splits, covered
+years, follow-up per subject, event families, value types and what will limit task definition.
+
+```bash
+meds-inspect overview path/to/your/meds/dataset --output dataset_card.json
+meds-inspect overview path/to/your/meds/dataset --format markdown
+```
+
+The same card is shown in the app's *Dataset Card* tab. Subject counts below 20 are reported as unknown
+(k-suppression, not differential privacy). See [docs/dataset-card.md](docs/dataset-card.md) for the
+schema, the two levels (`credentialed` and `public`) and the heuristics.
+
 ## Getting started (development)
 
 Clone repository:

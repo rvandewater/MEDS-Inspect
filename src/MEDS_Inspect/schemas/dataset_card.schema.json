@@ -1,0 +1,1270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rvandewater/MEDS-Inspect/schemas/dataset_card.schema.json",
+  "title": "MEDS dataset card",
+  "description": "Aggregate-only overview of a MEDS dataset for task authors. Every subject count below privacy.min_subjects is null (unknown), never 0. k-suppression, not differential privacy. Minor versions only add fields; readers must ignore fields they do not know.",
+  "type": "object",
+  "required": [
+    "kind",
+    "schema_version",
+    "provenance",
+    "dataset",
+    "privacy",
+    "size",
+    "splits",
+    "time_coverage",
+    "subject_density",
+    "namespaces",
+    "event_families",
+    "value_modalities",
+    "code_metadata",
+    "limitations",
+    "content_hash",
+    "level",
+    "etl",
+    "code_prefixes"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "kind": {
+      "const": "meds-dataset-card"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+    },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "SHA-256 of the card without this field and without provenance.generated_at, as JSON with sorted keys and separators ',' and ':' (UTF-8, not ASCII-escaped)."
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "tool_version": {
+          "type": "string"
+        },
+        "dataset_root_name": {
+          "type": "string",
+          "description": "The last component of the dataset root; never a full path.",
+          "pattern": "^[^/\\\\]*$"
+        },
+        "data_fingerprint": {
+          "type": "string",
+          "description": "Hash of the names and sizes of the data and metadata parquet files."
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "min_subjects": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "time_bucket": {
+              "enum": [
+                "year",
+                "quarter"
+              ]
+            },
+            "max_namespaces": {
+              "type": "integer"
+            },
+            "family_rules": {
+              "enum": [
+                "default",
+                "custom"
+              ]
+            },
+            "level": {
+              "enum": [
+                "credentialed",
+                "public"
+              ]
+            }
+          },
+          "required": [
+            "family_rules",
+            "min_subjects",
+            "time_bucket"
+          ],
+          "additionalProperties": true
+        },
+        "generated_at": {
+          "type": "string",
+          "description": "ISO 8601, UTC. Not covered by content_hash."
+        }
+      },
+      "required": [
+        "data_fingerprint",
+        "dataset_root_name",
+        "generated_at",
+        "parameters",
+        "tool",
+        "tool_version"
+      ],
+      "additionalProperties": true
+    },
+    "dataset": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "layout": {
+          "type": "object",
+          "properties": {
+            "shards": {
+              "type": "integer"
+            },
+            "shards_by_folder": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer"
+              }
+            },
+            "data_bytes": {
+              "type": "integer"
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subject_id_column": {
+              "type": "string"
+            },
+            "has_dataset_json": {
+              "type": "boolean"
+            },
+            "has_codes_metadata": {
+              "type": "boolean"
+            },
+            "has_subject_splits": {
+              "type": "boolean"
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "columns",
+            "data_bytes",
+            "has_codes_metadata",
+            "has_dataset_json",
+            "has_subject_splits",
+            "notes",
+            "shards",
+            "shards_by_folder",
+            "subject_id_column"
+          ],
+          "additionalProperties": true
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "layout",
+        "name"
+      ],
+      "additionalProperties": true
+    },
+    "privacy": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "k-suppression"
+        },
+        "differential_privacy": {
+          "const": false
+        },
+        "min_subjects": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_value": {
+          "type": "null"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "differential_privacy",
+        "method",
+        "min_subjects",
+        "notes",
+        "suppressed_value"
+      ],
+      "additionalProperties": true
+    },
+    "size": {
+      "type": "object",
+      "properties": {
+        "subjects": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "events": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "timed_events": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "static_events": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "events_without_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "events_without_subject": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "codes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "codes_released": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "codes_rare": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "bands": {
+          "type": "object",
+          "properties": {
+            "subjects": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "events": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "codes": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "codes",
+            "events",
+            "subjects"
+          ]
+        }
+      },
+      "required": [
+        "bands",
+        "codes",
+        "codes_rare",
+        "codes_released",
+        "events",
+        "events_without_code",
+        "events_without_subject",
+        "static_events",
+        "subjects",
+        "timed_events"
+      ],
+      "additionalProperties": true
+    },
+    "splits": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "metadata/subject_splits.parquet",
+            "data directory",
+            "none"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "split": {
+                "type": "string"
+              },
+              "subjects": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "events": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "fraction_of_subjects": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "events",
+              "fraction_of_subjects",
+              "split",
+              "subjects"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "unassigned_subjects": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "items",
+        "source",
+        "unassigned_subjects"
+      ],
+      "additionalProperties": true
+    },
+    "time_coverage": {
+      "type": "object",
+      "properties": {
+        "bucket": {
+          "enum": [
+            "year",
+            "quarter"
+          ]
+        },
+        "first_bucket": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_bucket": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "span_years": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "implausible_years": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bucket": {
+                "type": "string",
+                "pattern": "^-?[0-9]+(-Q[1-4])?$"
+              },
+              "events": {
+                "type": "integer"
+              },
+              "subjects": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bucket",
+              "events",
+              "subjects"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "pooled_rare": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "subjects": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "events": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "events",
+                "subjects"
+              ],
+              "additionalProperties": true
+            }
+          ]
+        },
+        "excludes_families": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "bucket",
+        "first_bucket",
+        "implausible_years",
+        "items",
+        "last_bucket",
+        "pooled_rare",
+        "span_years"
+      ],
+      "additionalProperties": true
+    },
+    "subject_density": {
+      "type": "object",
+      "properties": {
+        "subjects": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "subjects_with_observed_events": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "events_per_subject": {
+          "type": "object",
+          "properties": {
+            "p10": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p25": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p50": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p75": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p90": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "p10",
+            "p25",
+            "p50",
+            "p75",
+            "p90"
+          ],
+          "additionalProperties": true
+        },
+        "timestamps_per_subject": {
+          "type": "object",
+          "properties": {
+            "p10": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p25": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p50": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p75": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p90": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "p10",
+            "p25",
+            "p50",
+            "p75",
+            "p90"
+          ],
+          "additionalProperties": true
+        },
+        "observed_span_days": {
+          "type": "object",
+          "properties": {
+            "p10": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p25": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p50": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p75": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p90": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "p10",
+            "p25",
+            "p50",
+            "p75",
+            "p90"
+          ],
+          "additionalProperties": true
+        },
+        "subjects_with_span_at_least": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "integer"
+              },
+              "subjects": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "fraction": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "days",
+              "fraction",
+              "subjects"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "events_per_subject_histogram": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "string"
+              },
+              "subjects": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "events",
+              "subjects"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "span_excludes_families": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "events_per_subject",
+        "events_per_subject_histogram",
+        "observed_span_days",
+        "subjects",
+        "subjects_with_span_at_least",
+        "subjects_with_observed_events",
+        "timestamps_per_subject"
+      ],
+      "additionalProperties": true
+    },
+    "namespaces": {
+      "type": "object",
+      "properties": {
+        "delimiter": {
+          "const": "//"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "namespace": {
+                "type": "string"
+              },
+              "subjects": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "events": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "codes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "codes_released": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "codes_with_numeric_values": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "codes_with_text_values": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "codes_static": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "numeric_events": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "text_events": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "static_events": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "value_modality": {
+                "enum": [
+                  "numeric",
+                  "text",
+                  "mixed",
+                  "none"
+                ]
+              },
+              "families": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "codes",
+              "codes_released",
+              "codes_static",
+              "codes_with_numeric_values",
+              "codes_with_text_values",
+              "events",
+              "families",
+              "namespace",
+              "numeric_events",
+              "static_events",
+              "subjects",
+              "text_events",
+              "value_modality"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "pooled_rare": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "subjects": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "events": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "events",
+                "subjects"
+              ],
+              "additionalProperties": true
+            }
+          ]
+        },
+        "pooled_other": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "subjects": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "events": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "events",
+                "subjects"
+              ],
+              "additionalProperties": true
+            }
+          ]
+        }
+      },
+      "required": [
+        "delimiter",
+        "items",
+        "pooled_other",
+        "pooled_rare"
+      ],
+      "additionalProperties": true
+    },
+    "event_families": {
+      "type": "object",
+      "properties": {
+        "detection": {
+          "const": "heuristic"
+        },
+        "note": {
+          "type": "string"
+        },
+        "rules_source": {
+          "enum": [
+            "default",
+            "custom"
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "family": {
+                "type": "string"
+              },
+              "prefixes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "family",
+              "prefixes"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "diagnoses_at_discharge_time_fraction": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "family": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "detected",
+                  "suppressed",
+                  "not_detected"
+                ]
+              },
+              "subjects": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "events": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "codes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "codes_released": {
+                "type": "integer"
+              },
+              "namespaces": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "midnight_fraction": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "codes",
+              "events",
+              "family",
+              "status",
+              "subjects"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "detection",
+        "diagnoses_at_discharge_time_fraction",
+        "items",
+        "note",
+        "rules",
+        "rules_source"
+      ],
+      "additionalProperties": true
+    },
+    "value_modalities": {
+      "type": "object",
+      "properties": {
+        "numeric_value_column": {
+          "type": "boolean"
+        },
+        "text_value_column": {
+          "type": "boolean"
+        },
+        "numeric_events": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "text_events": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "codes_with_numeric_values": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "codes_with_text_values": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "note": {
+          "type": "string"
+        },
+        "units": {
+          "type": "object",
+          "properties": {
+            "source_column": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "codes_with_unit": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "top_units": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string"
+                  },
+                  "codes": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "codes",
+                  "unit"
+                ],
+                "additionalProperties": true
+              }
+            }
+          },
+          "required": [
+            "codes_with_unit",
+            "source_column",
+            "top_units"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "codes_with_numeric_values",
+        "codes_with_text_values",
+        "note",
+        "numeric_events",
+        "numeric_value_column",
+        "text_events",
+        "text_value_column",
+        "units"
+      ],
+      "additionalProperties": true
+    },
+    "code_metadata": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "codes_in_metadata": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "observed_codes_in_metadata": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "observed_codes_with_description": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "observed_codes_with_parents": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "metadata_codes_not_observed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "codes_in_metadata",
+        "metadata_codes_not_observed",
+        "observed_codes_in_metadata",
+        "observed_codes_with_description",
+        "observed_codes_with_parents",
+        "source"
+      ],
+      "additionalProperties": true
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "caution",
+              "info"
+            ]
+          },
+          "heuristic": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "evidence",
+          "heuristic",
+          "id",
+          "message",
+          "severity"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "level": {
+      "enum": [
+        "credentialed",
+        "public"
+      ],
+      "description": "credentialed: detailed counts with small-cell suppression. public: names, order-of-magnitude bands and time span only; every count is null."
+    },
+    "etl": {
+      "type": "object",
+      "description": "ETL provenance, verbatim from metadata/dataset.json and not interpreted: the five standard keys (null when absent) and every object-valued key of that file (an ETL's own block, e.g. omop_meds). At the public level, keys that hold row counts are left out at any depth.",
+      "properties": {
+        "dataset_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dataset_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "etl_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "etl_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "meds_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "dataset_name",
+        "dataset_version",
+        "etl_name",
+        "etl_version",
+        "meds_version"
+      ],
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "code_prefixes": {
+      "type": "array",
+      "description": "Every top-level code prefix (the text before the first '//'; the whole code when it has none) with its number of distinct codes, at every level, most codes first.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string"
+          },
+          "codes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "prefix",
+          "codes"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
